@@ -36,7 +36,7 @@ Receive a comprehensive, cited answer.
 
 1.  **Clone the repository**:
     ```bash
-    git clone https://github.com/yourusername/DeepResearchAgent.git
+    git clone https://github.com/vipervs/DeepResearchAgent.git
     cd DeepResearchAgent
     ```
 
@@ -87,4 +87,4 @@ This project is built upon the excellent work of the [DR-Tulu](https://github.co
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
