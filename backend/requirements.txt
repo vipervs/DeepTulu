@@ -1,0 +1,17 @@
+fastapi
+uvicorn
+pydantic
+python-multipart
+python-dotenv
+beautifulsoup4
+requests
+aiohttp
+
+# DR-Tulu official agent library (install from local source)
+-e ../dr-tulu/agent
+
+# LiteLLM for unified LLM API (supports Ollama)
+litellm
+
+# FastMCP for MCP server/client
+fastmcp
