@@ -6,13 +6,14 @@ Integrates with the official DR-Tulu agent library using:
 - LLMToolClient for LLM interaction with automatic tool calling
 - Official prompts and tool parsers
 
-Uses Ollama as the LLM backend via litellm.
+Supports MLX / Ollama / vLLM deployments through an OpenAI-compatible API.
 """
 import os
 import re
 import json
 import time
 import asyncio
+import logging
 from typing import Optional, List, Dict, Any, AsyncGenerator
 
 # Official DR-Tulu imports
@@ -27,6 +28,8 @@ from dr_agent.tool_interface.data_types import ToolOutput, DocumentToolOutput
 
 # Import prompts from our local module (which uses official prompts)
 from agent.prompts import SYSTEM_PROMPT, ADDITIONAL_INSTRUCTIONS
+
+logger = logging.getLogger(__name__)
 
 
 class ResearchAgent:
@@ -52,33 +55,38 @@ class ResearchAgent:
         Initialize the research agent.
         
         Args:
-            model_name: Ollama model name (e.g., "hf.co/mradermacher/DR-Tulu-8B-i1-GGUF:IQ4_XS")
-            base_url: Ollama API base URL
-            api_key: API key (default "ollama" for local)
+            model_name: LLM identifier (e.g., "Plurigrid/DR-Tulu-8B-MLX-8bit")
+            base_url: OpenAI-compatible API base URL (without trailing /v1)
+            api_key: API key if required by the serving stack (blank for MLX/Ollama)
             mcp_port: Port where MCP server is running
             mcp_host: Host where MCP server is running
         """
         self.model_name = model_name
         self.base_url = base_url
-        self.api_key = api_key
+        # Ensure API key is not empty for OpenAI provider (required by litellm)
+        self.api_key = api_key if api_key else "sk-dummy"
         self.mcp_port = mcp_port
         self.mcp_host = mcp_host
         
         self.is_running = False
         self._current_task: Optional[asyncio.Task] = None
         
-        # Configuration
-        self.max_tool_calls = 25
-        self.max_tokens = 32000
-        self.temperature = 0.7
+        # Configuration (overridable via env)
+        self.max_tool_calls = int(os.getenv("LLM_MAX_TOOL_CALLS", "25"))
+        self.max_tokens = int(os.getenv("LLM_MAX_TOKENS", "8192"))
+        self.temperature = float(os.getenv("LLM_TEMPERATURE", "0.7"))
+        self.litellm_timeout = int(os.getenv("LLM_TIMEOUT", "120"))
+        self.debug = os.getenv("LLM_DEBUG", "false").lower() in {"1", "true", "yes", "on"}
         
         # Initialize tools and client
         self._init_tools()
         self._init_client()
         
-        print(f"✓ Initialized ResearchAgent with model: {model_name}")
-        print(f"  Ollama endpoint: {base_url}")
-        print(f"  MCP server: {mcp_host}:{mcp_port}")
+        self._debug(
+            f"✓ Initialized ResearchAgent with model={model_name}, "
+            f"endpoint={base_url}, mcp={mcp_host}:{mcp_port}, "
+            f"max_tokens={self.max_tokens}, temperature={self.temperature}"
+        )
     
     def _init_tools(self):
         """Initialize MCP-backed tools."""
@@ -126,28 +134,35 @@ class ResearchAgent:
             self.browse_tool,
         ]
         
-        print(f"  Tools initialized: {[t.name for t in self.tools]}")
+        self._debug(f"  Tools initialized: {[t.name for t in self.tools]}")
     
     def _init_client(self):
         """Initialize the LLM client with tools."""
-        # For litellm with Ollama:
-        # - Use "ollama_chat/model-name" format for chat completions
-        # - Do NOT set base_url - litellm automatically uses localhost:11434
-        litellm_model = f"ollama_chat/{self.model_name}"
+        # Prepend ollama/ for litellm provider detection
+        # Our dr-agent patch recognizes "dr-tulu" and routes to commercial API path
+        litellm_model = f"ollama/{self.model_name}"
         
         # Generation config
         gen_config = GenerationConfig(
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            timeout=self.litellm_timeout,
         )
         
-        # Note: Don't pass base_url when using ollama_chat/ prefix
-        # litellm handles the Ollama connection automatically
+        # For Ollama: use base_url directly (litellm adds /api/chat)
+        # For other OpenAI-compatible APIs: add /v1 if not present
+        clean_base_url = self.base_url
+        
+        # Use OpenAI-compatible endpoint
         self.client = LLMToolClient(
             model_name=litellm_model,
             api_key=self.api_key,
+            base_url=clean_base_url,
             tools=self.tools,
             generation_config=gen_config,
+        )
+        self._debug(
+            f"[LLM] client ready (base_url={clean_base_url}, timeout={self.litellm_timeout}s)"
         )
     
     def _build_messages(self, query: str, instruction_type: str, files: List[str] = None) -> List[Dict[str, str]]:
@@ -171,10 +186,16 @@ class ResearchAgent:
                 except Exception as e:
                     user_content += f"\n\nCould not read file {os.path.basename(file_path)}: {e}"
         
-        return [
+        messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": user_content}
         ]
+        if self.debug:
+            self._debug(
+                f"[LLM] built messages for instruction_type={instruction_type} "
+                f"(user_chars={len(user_content)})"
+            )
+        return messages
     
     def _extract_answer(self, text: str) -> tuple[Optional[str], Optional[str]]:
         """
@@ -220,7 +241,7 @@ class ResearchAgent:
     
     async def stop(self):
         """Stop the current research task."""
-        print("🛑 Stop signal received")
+        self._debug("🛑 Stop signal received")
         self.is_running = False
         if self._current_task and not self._current_task.done():
             self._current_task.cancel()
@@ -250,6 +271,11 @@ class ResearchAgent:
             if not event:
                 return
             event.setdefault("timestamp", time.time())
+            if self.debug:
+                preview = event.get("message") or event.get("content")
+                if isinstance(preview, str):
+                    preview = preview[:160]
+                self._debug(f"[SSE] {event.get('type')} :: {preview}")
             loop.call_soon_threadsafe(event_queue.put_nowait, event)
 
         def set_stage(stage: Optional[str], message: str):
@@ -303,12 +329,20 @@ class ResearchAgent:
                 enqueue({"type": "token", "content": text, "phase": phase})
                 enqueue({"type": "log", "content": text})
                 full_trace.append({"role": "assistant", "content": text})
+                if self.debug and "<call_tool" in text:
+                    snippet = text[text.rfind("<call_tool") : ]
+                    self._debug(f"[LLM] emitted tool markup: {snippet[:200]}")
 
             for output in tool_outputs:
                 if not self.is_running:
                     return
 
                 set_stage("search", f"Calling {output.tool_name}")
+                if self.debug:
+                    self._debug(
+                        f"[MCP] {output.tool_name} call_id={output.call_id} "
+                        f"query={getattr(output, 'query', '')}"
+                    )
 
                 enqueue({
                     "type": "tool_call",
@@ -335,14 +369,31 @@ class ResearchAgent:
                 messages = self._build_messages(query, instruction_type, files)
                 enqueue({"type": "status", "message": "Thinking..."})
 
-                # Determine max tool calls based on instruction type
-                tool_limit_map = {
-                    "exact_answer": 3,
-                    "short_form": 10,
-                    "long_form": 20
-                }
-                current_max_tool_calls = tool_limit_map.get(instruction_type, 10)
+                # Use the configured max_tool_calls from environment
+                current_max_tool_calls = self.max_tool_calls
                 
+                if self.debug:
+                    preview_messages = [
+                        {
+                            "role": m["role"],
+                            "content": (m["content"][:500] + "…")
+                            if len(m["content"]) > 500
+                            else m["content"],
+                        }
+                        for m in messages
+                    ]
+                    self._debug(
+                        json.dumps(
+                            {
+                                "event": "llm_request",
+                                "instruction_type": instruction_type,
+                                "max_tool_calls": current_max_tool_calls,
+                                "messages": preview_messages,
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+
                 result = await self.client.generate_with_tools(
                     messages,
                     max_tool_calls=current_max_tool_calls,
@@ -358,6 +409,11 @@ class ResearchAgent:
                     return
 
                 generated_text = result.generated_text
+                if self.debug:
+                    self._debug(
+                        f"[LLM] response tool_calls={result.tool_call_count} "
+                        f"tokens={result.total_tokens} preview={generated_text[:400]}"
+                    )
                 enqueue({"type": "log", "content": generated_text})
 
                 answer, boxed = self._extract_answer(generated_text)
@@ -381,9 +437,7 @@ class ResearchAgent:
                 enqueue({"type": "status", "message": "Research cancelled."})
                 return
             except Exception as e:
-                print(f"❌ Research error: {e}")
-                import traceback
-                traceback.print_exc()
+                logger.exception("❌ Research error")
                 enqueue({"type": "error", "message": str(e)})
             finally:
                 self.is_running = False
@@ -413,3 +467,7 @@ class ResearchAgent:
         """Legacy method - redirects to run_research."""
         async for event in self.run_research(user_query, instruction_type="short_form", files=files):
             yield event
+
+    def _debug(self, message: str):
+        if self.debug:
+            logger.info(message)

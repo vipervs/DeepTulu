@@ -7,8 +7,8 @@ beautifulsoup4
 requests
 aiohttp
 
-# DR-Tulu official agent library (install from local source)
--e ../dr-tulu/agent
+# DR-Tulu official agent library (install directly from GitHub)
+dr-agent @ git+https://github.com/rlresearch/dr-tulu.git#subdirectory=agent
 
 # LiteLLM for unified LLM API (supports Ollama)
 litellm

@@ -213,6 +213,14 @@ function App() {
         window.scrollTo({ top: 0, behavior: 'smooth' })
     }
 
+    const deleteFromHistory = (id) => {
+        setSearchHistory(prev => {
+            const next = prev.filter(item => item.id !== id)
+            localStorage.setItem('dr-tulu-history', JSON.stringify(next))
+            return next
+        })
+    }
+
     return (
         <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-slate-200 font-sans selection:bg-emerald-500/30">
             <div className="container mx-auto px-4 py-6 max-w-[1600px]">
@@ -231,6 +239,7 @@ function App() {
                         <RecentSearches
                             history={searchHistory}
                             onSelect={handleHistorySelect}
+                            onDelete={deleteFromHistory}
                         />
                     </div>
 

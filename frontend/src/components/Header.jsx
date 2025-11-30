@@ -33,7 +33,7 @@ export function Header({
                     </div>
                     <div>
                         <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Deep Research Stack</p>
-                        <h1 className="text-2xl font-semibold text-slate-900">DR Tulu Observatory</h1>
+                        <h1 className="text-2xl font-semibold text-slate-900">DeepTulu</h1>
                     </div>
                 </div>
 

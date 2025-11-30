@@ -1,17 +1,17 @@
-# DeepResearchAgent
+# DeepTulu
 
 A powerful, autonomous research agent capable of performing deep, multi-step research tasks. Built with a modern React frontend and a robust Python backend, it leverages the [DR-Tulu](https://github.com/rlresearch/dr-tulu) agent architecture.
 
-![DeepResearchAgent Interface](assets/idle.png)
+![DeepTulu Interface](assets/interface_landing.png)
 
 ## Features
 
 -   **Deep Research Capabilities**: Performs multi-step reasoning and searching to answer complex questions.
 -   **Live Agent Theater**: Watch the agent "think" in real-time, observing its reasoning process and tool usage.
 -   **Dynamic Research Modes**:
-    -   **Exact Answer**: Concise, direct answers (max 3 tool calls).
-    -   **Brief Report**: Short, summarized reports (max 10 tool calls).
-    -   **Deep Report**: Comprehensive, detailed research reports (max 20 tool calls).
+    -   **Exact Answer**: Concise, direct answers.
+    -   **Brief Report**: Short, summarized reports.
+    -   **Deep Report**: Comprehensive, detailed research reports.
 -   **Live Feed**: Real-time updates of research progress, including search queries and findings.
 -   **Search History**: Automatically saves and deduplicates recent research queries.
 -   **File Upload**: Analyze PDF documents as part of the research context.
@@ -20,33 +20,38 @@ A powerful, autonomous research agent capable of performing deep, multi-step res
 
 ### Active Research
 Watch the agent think and search in real-time.
-![Active Research](assets/active.png)
+![Active Research](assets/interface_research.png)
 
 ### Final Report
 Receive a comprehensive, cited answer.
-![Final Report](assets/result.png)
+![Final Report](assets/interface_report.png)
 
 ## Prerequisites
 
 -   **Python 3.11+**
 -   **Node.js 18+**
--   **Ollama**: Running locally with the `hf.co/mradermacher/DR-Tulu-8B-i1-GGUF:IQ4_XS` model (or similar).
+-   **Ollama**: Running locally with the `hf.co/mradermacher/DR-Tulu-8B-GGUF:Q5_K_M` model (or similar).
 
 ## Installation
 
 1.  **Clone the repository**:
     ```bash
-    git clone https://github.com/vipervs/DeepResearchAgent.git
-    cd DeepResearchAgent
+    git clone https://github.com/vipervs/DeepTulu.git
+    cd DeepTulu
     ```
 
-2.  **Backend Setup**:
+2.  **Backend Setup** (using `uv`):
+    ```bash
+    cd backend
+    uv sync
+    ```
+    
+    Or using traditional `venv`:
     ```bash
     cd backend
     python -m venv venv
     source venv/bin/activate
     pip install -r requirements.txt
-    # Install the dr-tulu agent dependency
     pip install -e ../dr-tulu/agent
     ```
 
@@ -65,6 +70,12 @@ Receive a comprehensive, cited answer.
     ```
 
 2.  **Start the Backend**:
+    ```bash
+    cd backend
+    uv run python main.py
+    ```
+    
+    Or if using `venv`:
     ```bash
     cd backend
     source venv/bin/activate

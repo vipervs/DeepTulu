@@ -7,6 +7,7 @@ Integrates with the official DR-Tulu MCP server for tool backends.
 import os
 import asyncio
 import json
+import logging
 from typing import Optional, List
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -23,14 +24,33 @@ from mcp_server import start_mcp_server, wait_for_mcp_server_async, stop_mcp_ser
 # Load environment variables
 load_dotenv()
 
+LOG_LEVEL = os.getenv("BACKEND_LOG_LEVEL", "INFO").upper()
+logging.basicConfig(level=LOG_LEVEL, format="[%(asctime)s] %(levelname)s %(name)s: %(message)s")
+
 # Configuration
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
 
-# Model configuration - can be overridden via environment
-MODEL_NAME = os.getenv("OLLAMA_MODEL", "hf.co/mradermacher/DR-Tulu-8B-i1-GGUF:IQ4_XS")
-MODEL_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-MODEL_API_KEY = os.getenv("OLLAMA_API_KEY", "ollama")
+# Model configuration - supports Ollama, MLX, or any OpenAI-compatible endpoint
+def _get_env(*names: str, default: Optional[str] = None) -> Optional[str]:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return default
+
+
+MODEL_NAME = _get_env(
+    "LLM_MODEL_NAME",
+    "OLLAMA_MODEL",
+    default="hf.co/mradermacher/DR-Tulu-8B-GGUF:Q4_K_M",
+)
+MODEL_BASE_URL = _get_env(
+    "LLM_BASE_URL",
+    "OLLAMA_BASE_URL",
+    default="http://localhost:11434",
+)
+MODEL_API_KEY = _get_env("LLM_API_KEY", "OLLAMA_API_KEY", default="")
 
 # MCP Server configuration
 MCP_PORT = int(os.getenv("MCP_PORT", 8001))
@@ -80,7 +100,7 @@ async def lifespan(app: FastAPI):
 
 # Initialize FastAPI app with lifespan
 app = FastAPI(
-    title="DR-Tulu Research Agent",
+    title="DeepTulu Research Agent",
     description="API for the DR-Tulu deep research agent with MCP tool backends",
     version="2.0.0",
     lifespan=lifespan
